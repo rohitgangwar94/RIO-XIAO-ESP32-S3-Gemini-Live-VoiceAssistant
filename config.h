@@ -4,6 +4,7 @@
 // =============================================================================
 // RIO — standalone Gemini Live voice assistant
 // Board: Seeed Studio XIAO ESP32-S3 Sense  +  MAX98357A I2S amplifier
+//        +  JMD-IPS130-V2.0 (ST7789, 240x240) display
 //
 // No secrets in this file. WiFi credentials and the API key live in secrets.h.
 // =============================================================================
@@ -15,17 +16,29 @@
 // pinned to I2S_NUM_0 and the amplifier to I2S_NUM_1. Do not use I2S_NUM_AUTO:
 // it may hand I2S1 to the mic, after which PDM cannot be allocated at all.
 //
-// D8/D9/D10 are also the XIAO's SPI pins, shared with the Sense board's microSD
-// slot — the SD card cannot be used alongside the speaker.
+// D8/D9/D10 (GPIO 7/8/9) drive the ST7789 display. They are also the XIAO's SPI
+// pins, shared with the Sense board's microSD slot — the SD card cannot be used
+// alongside the display.
+//
+// GPIO43/44 are UART0 TX/RX. The speaker LRC and the display DC use them, so
+// Arduino IDE must have Tools > USB CDC On Boot: Enabled, which moves Serial to
+// USB and leaves those two pins free.
 // -----------------------------------------------------------------------------
 #define I2S_MIC_CLK_PIN     42   // onboard PDM mic clock
 #define I2S_MIC_DATA_PIN    41   // onboard PDM mic data
 
-#define I2S_SPK_BCLK_PIN     7   // D8  -> MAX98357A BCLK
-#define I2S_SPK_LRC_PIN      8   // D9  -> MAX98357A LRC (word select)
-#define I2S_SPK_DIN_PIN      9   // D10 -> MAX98357A DIN
+#define I2S_SPK_BCLK_PIN     6   // D5  -> MAX98357A BCLK
+#define I2S_SPK_LRC_PIN      43  // D6  -> MAX98357A LRC (word select)
+#define I2S_SPK_DIN_PIN      5   // D4  -> MAX98357A DIN
 
-#define AMP_SD_PIN           44  // D7  -> MAX98357A SD (shutdown / channel select)
+#define AMP_SD_PIN           4   // D3  -> MAX98357A SD (shutdown / channel select)
+
+// ST7789 240x240 display (JMD-IPS130-V2.0). This module has no CS pin, and BLK
+// is tied to 3V3, so the backlight is always on.
+#define TFT_SCLK_PIN         9   // D10 -> SCL
+#define TFT_MOSI_PIN         8   // D9  -> SDA
+#define TFT_RST_PIN          7   // D8  -> RST
+#define TFT_DC_PIN          44   // D7  -> DC
 
 #define STATUS_LED_PIN      21   // onboard user LED (active LOW on XIAO)
 
@@ -33,8 +46,8 @@
 // Camera (XIAO ESP32-S3 Sense, DVP parallel interface over the B2B connector)
 //
 // These are fixed by the Sense expansion board, not free choices. None of them
-// collide with the mic (41/42), the speaker (7/8/9) or the LED (21), so the
-// camera can coexist with both audio paths.
+// collide with the mic (41/42), the display (7/8/9), the speaker (5/6/43), the
+// amp SD (4) or the LED (21), so the camera can coexist with all of them.
 // -----------------------------------------------------------------------------
 #define CAM_PIN_PWDN   -1        // not wired on this board
 #define CAM_PIN_RESET  -1        // not wired on this board
@@ -129,7 +142,7 @@
 #define PLAYBACK_PREBUFFER_MAX_WAIT_MS  700
 
 // -----------------------------------------------------------------------------
-// Amplifier mute (MAX98357A SD on D7 / GPIO 44)
+// Amplifier mute (MAX98357A SD on D3 / GPIO 4)
 //
 // SD is a level-selected pin, not a plain enable. The part reads it as:
 //
@@ -156,7 +169,8 @@
 // contribution entirely. It also kills the I2S start/stop thump and drops idle
 // draw to microamps, which the LiPo notices.
 //
-// Set to 0 to leave SD floating and disable every GPIO write to it.
+// Set to 0 to leave SD floating and disable every GPIO write to it. (If you do
+// not wire SD to the XIAO at all, set this to 0.)
 // -----------------------------------------------------------------------------
 #define AMP_MUTE_ENABLE       1
 
@@ -238,6 +252,9 @@
 // So the true figure is well under the 156 ms worst case, drifts with load, and
 // is only pinned down by measuring it. Run BRINGUP_AEC. Change either queue and
 // measure again.
+//
+// NOTE: the speaker/mic geometry changed with the new wiring and enclosure, so
+// re-run BRINGUP_AEC on this build before trusting full duplex.
 #define AEC_REF_DELAY_MS     90
 
 // Filter span in frames. Longer covers a more reverberant room at real CPU
@@ -901,6 +918,9 @@
 // the full 90 KB would refuse lookups that would have worked. Raise it if you
 // see reboots without a task_wdt banner; lower it if songs are declined while
 // the [MEM] line still shows healthy numbers.
+//
+// NOTE: the ST7789 driver adds a little internal-heap use (SPI + GFX state), so
+// watch the heap= figure in [STAT] the first time a song and a capture run.
 // -----------------------------------------------------------------------------
 #define MUSIC_LOOKUP_INTERNAL_NEED  (56UL * 1024UL)
 
